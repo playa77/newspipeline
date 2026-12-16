@@ -22,7 +22,7 @@ generation = ""
 brief = ""
 
 [global.reasoning]
-# Optional reasoning effort ("low" | "medium" | "high"), sent to the provider
+# Optional reasoning effort ("low" | "medium" | "high" | "max"), sent to the provider
 # only when set and only for models that support it. Empty = not sent.
 effort = ""
 

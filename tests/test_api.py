@@ -221,7 +221,7 @@ def test_settings_round_trip(api):
         "global": {
             "default_model": "vendor/model-b",
             "models": {"analysis": "vendor/analyzer"},
-            "reasoning": {"effort": "high"},
+            "reasoning": {"effort": "max"},
         },
         "smtp": {"host": "smtp.gmail.com", "port": 587, "user": "bot@gmail.com"},
         "user": {"email": "owner@private.example"},
@@ -230,7 +230,7 @@ def test_settings_round_trip(api):
     stored = config.load_settings()
     assert stored["global"]["default_model"] == "vendor/model-b"
     assert stored["global"]["models"]["analysis"] == "vendor/analyzer"
-    assert stored["global"]["reasoning"]["effort"] == "high"
+    assert stored["global"]["reasoning"]["effort"] == "max"
     assert stored["smtp"]["host"] == "smtp.gmail.com"
     assert stored["smtp"]["port"] == 587
     assert stored["user"]["email"] == "owner@private.example"
