@@ -73,6 +73,8 @@ brief_detail = "standard"
 start_time = "04:00"
 interval_hours = 24          # 1..168
 max_themes = 5
+# Maximum articles sent to the analyze stage per interest (balanced across feeds).
+max_themes_source_articles = 64
 
 # Deliverable toggles and word targets.
 # How long the per-theme summary (the "article" for a topic) should be.

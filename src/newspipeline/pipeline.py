@@ -19,7 +19,7 @@ Delivery (email / local file) happens after the pipeline, driven by the
 interest's `delivery` list — see emailer.py and fileout.py (WP5).
 """
 
-# version: 0.7.0
+# version: 0.7.2
 
 from __future__ import annotations
 
@@ -75,6 +75,39 @@ def detect_language(text: str) -> str:
         return "de" if de_count > en_count * 1.5 else "en"
     except Exception:
         return "en"
+
+
+def _select_analysis_articles(
+    articles: list[dict[str, Any]], limit: int,
+) -> list[tuple[int, dict[str, Any]]]:
+    """Pick up to ``limit`` articles with balanced coverage across feeds.
+
+    Returns ``(position, article)`` pairs where ``position`` is the
+    article's 1-based index in the run's full article list. Theme
+    ``article_indices`` must keep these original positions because Store
+    resolves ``source_article_ids`` against the full run list.
+
+    Articles are taken round-robin, one per feed per pass, in first-seen
+    feed order and in stored order within each feed. This stops one feed
+    with many entries (for example a 20-entry initial scrape) from filling
+    the whole analyze prompt and starving the other sources.
+    """
+    if limit <= 0:
+        return []
+    buckets: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for position, article in enumerate(articles, 1):
+        key = article.get("feed_name") or ""
+        buckets.setdefault(key, []).append((position, article))
+    selected: list[tuple[int, dict[str, Any]]] = []
+    while len(selected) < limit:
+        picked = False
+        for queue in buckets.values():
+            if queue and len(selected) < limit:
+                selected.append(queue.pop(0))
+                picked = True
+        if not picked:
+            break
+    return selected
 
 
 def _extract_json_array(response: str) -> list[Any]:
@@ -331,23 +364,28 @@ class Pipeline:
             logger.info("No articles to analyze for run %d", run_id)
             return
 
-        max_arts = interest.get("max_themes_source_articles", 30)
+        max_arts = interest.get("max_themes_source_articles", 64)
         max_themes = interest.get("max_themes", 5)
-        article_texts: list[str] = []
-        for a in articles[:max_arts]:
+        selected = _select_analysis_articles(articles, max_arts)
+        article_texts: list[tuple[int, str]] = []
+        for position, a in selected:
             body = a.get("content") or a.get("excerpt") or ""
             if len(body) > 2000:
                 body = body[:2000]
-            article_texts.append(
-                f"Title: {a['title']}\nSource: {a.get('url', '')}\nBody: {body}"
-            )
+            article_texts.append((
+                position,
+                f"Title: {a['title']}\nFeed: {a.get('feed_name', '')}\n"
+                f"Source: {a.get('url', '')}\nBody: {body}",
+            ))
 
         system = P.ANALYZE_SYSTEM + "\nGroup related coverage only among the supplied articles for this interest. Do not import other interests or sources."
         prompt = (
             P.ANALYZE_USER.format(
                 max_themes=max_themes,
+                # Keep original 1-based run positions as labels: Store
+                # resolves theme article_indices against the full run list.
                 numbered_articles="\n\n".join(
-                    f"[{i}] {text}" for i, text in enumerate(article_texts, 1)
+                    f"[{position}] {text}" for position, text in article_texts
                 ),
             )
         )
@@ -363,8 +401,9 @@ class Pipeline:
                 temperature=0.3,
                 # Reasoning models spend from this budget on thinking too —
                 # a 2k cap starves glm-5.3-flash at default effort "max"
-                # into returning content=null (G10's trigger).
-                max_tokens=32000,
+                # into returning content=null (G10's trigger). With 64
+                # articles, 32k was also exhausted by reasoning; 64k fits.
+                max_tokens=64000,
                 reasoning_effort=self._reasoning_effort,
             )
             themes = _extract_json_array(response)

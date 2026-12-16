@@ -38,7 +38,8 @@ browser-originated requests on the machines themselves.
   transient retry with capped `Retry-After` handling, browser User-Agent with
   a single plain-identity fallback for browser-rejecting sources —
   D19 in DECISIONS.md) →
-  **analyze** (LLM theme identification) → **generate** (summary,
+  **analyze** (LLM theme identification from a per-interest sample balanced
+  round-robin across feeds, up to 64 articles by default) → **generate** (summary,
   EN/DE YouTube scripts) → **brief** (daily synthesis)
 - **Report documents**: every generate/brief answer is stored as a document
   (headline, deck, sections, per-topic sources — `document.py`, built by

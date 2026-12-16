@@ -939,3 +939,42 @@ D5's single-user/global-deduplication assumptions. Configuration stays in TOML
 - Hygiene: `.env` permissions normalized 0664 → 0600 per DEPLOYMENT.md/G1.
 - OI-25 (swallowed analysis/brief failures still record `completed` with
   empty output) remains open; this change only removes the timeout trigger.
+
+## 2026-12-16 — D25: analyze prompt samples across all feeds; per-interest scan limit 64 (R1)
+
+- Finding from live digest review: every theme of both interests came from
+  only the first 1–2 feeds. Root cause: `_analyze` sliced the run's articles
+  in storage order (`articles[:max_arts]` with
+  `interest.get("max_themes_source_articles", 30)`). On a fresh scrape
+  (20 entries per feed) the first 30 rows were all 20 OpenAI News rows plus
+  10 DeepMind rows for `ai news`, and 20 Simon Willison + 10 Mollick rows for
+  `ai commentary`; the other feeds never reached the model.
+- Independent verification subagent (2026-12-16) returned **CONFIRMED** on the
+  cap's origins: the `30` and prefix slice were ported verbatim from
+  `legacy/news_pipeline.py:166-169` in initial scaffolding `05e2203` and
+  `pipeline.py` in `977df4d` ("WP4 done."); no D1–D23 decision, issue, WP
+  note, changelog, README, or docs chose or justified 30; it was absent from
+  `INTEREST_DEFAULTS`, API validation, client, and example config (D24 only
+  records 30 as an observed measurement).
+- Decision (agent + operator, R1): (1) select up to
+  `max_themes_source_articles` articles round-robin, one per feed per pass
+  (first-seen feed order, stored order within each feed) via
+  `_select_analysis_articles`; keep each article's original 1-based run
+  position as the prompt label because Store resolves `source_article_ids`
+  against the full run list; add `Feed:` labels and strengthen the analyze
+  prompt to prefer themes surfaced across multiple sources/feeds; (2) raise
+  the per-interest default 30 → 64 and expose it in `INTEREST_DEFAULTS` /
+  `INT_RANGES` (1..1000) and `config/settings.example.toml`; (3) raise the
+  analyze `max_tokens` budget 32,000 → 64,000 because with 64 articles at
+  effort `max` two attempts returned null content (reasoning exhausted the
+  budget) before a third succeeded; the endpoint accepts 64,000.
+- Tests: new `tests/test_analyze_sampling.py` covers round-robin distribution
+  (30/10/5 feeds → 15/10/5 with all feeds represented), below-limit and zero
+  cases, default 64, prompt feed coverage, and source-index mapping; suite
+  227 passed.
+- Verified live (catch-up runs 7 and 8, 2026-12-16): 160/190 articles scraped,
+  64 sampled per interest (6 from each of all 10 feeds), 5 themes per interest
+  spanning 2–6 feeds each (e.g. run 7 theme 2 across Ars Technica, OpenAI,
+  TechCrunch, The Decoder, The Verge, Wired), 10 summaries, 2 briefs, 12
+  markdown files under `output/recipients/daniel/…/2026-12-16/`, 2 daily-brief
+  emails; cross-source themes replaced the per-feed grouping.
