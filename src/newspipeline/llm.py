@@ -15,7 +15,7 @@ The API key is used only for the Authorization header and is never logged
 (invariant G1).
 """
 
-# version: 0.2.1
+# version: 0.2.2
 
 from __future__ import annotations
 
@@ -50,7 +50,10 @@ class LLMClient:
         if self._is_opencode:
             headers["x-opencode-session"] = str(uuid.uuid4())
             headers["User-Agent"] = f"newspipeline/{__version__}"
-        self._http = httpx.AsyncClient(timeout=httpx.Timeout(120.0), headers=headers)
+        # Reasoning models at high effort (glm-5.3 with effort "max") can
+        # spend several minutes on one non-streaming completion: a measured
+        # analyze call took ~182 s. 120 s cut it off every time.
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(600.0), headers=headers)
 
     async def close(self) -> None:
         await self._http.aclose()

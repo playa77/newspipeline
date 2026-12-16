@@ -5,8 +5,22 @@ happens. Format: version heading, date, grouped bullet points.
 
 ## 0.5.2 — 2026-10-20 (change, in progress)
 
+### Fixed
+
+- **LLM client timeout raised 120 s → 600 s** (`llm.py` 0.2.2, D24). With the
+  live config (`glm-5.3`, reasoning effort `max`) one analyze completion takes
+  ~182 s; the 120 s read timeout cut off all three attempts and both nightly
+  runs were recorded `completed` with empty output (OI-25 reproduced). Live
+  catch-up after the fix: runs 3/4 completed with 160/190 full articles, 5
+  themes each, 10 summaries, briefs of 707/701 words, 12 archive files and
+  2 daily-brief emails sent; `pytest tests/` 222 passed.
+- `.env` on this host normalized from mode 0664 to 0600 (DEPLOYMENT.md/G1).
+
 ### Changed
 
+- **`max` reasoning effort accepted** by settings validation (`_EFFORT_LEVELS`),
+  the desktop client's global-settings selector, the example configuration,
+  and the API round-trip test — matching the live OpenCode Go configuration.
 - **LLM provider switched from OpenRouter to OpenCode Go** (D23). The live
   `config/settings.toml` now targets `https://opencode.ai/zen/go/v1` with the
   model id `glm-5.3-flash` in OpenCode's bare form — OpenRouter's

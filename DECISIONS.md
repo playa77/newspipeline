@@ -917,3 +917,25 @@ D5's single-user/global-deduplication assumptions. Configuration stays in TOML
   `opencode.ai/zen/go/v1` all 200; `briefs` table word counts 79–84.
 - Side observation for OI-24: Reddit 403/429 blocking persists under the new
   provider (LLM-independent); the politeness gap stays open.
+
+## 2026-12-16 — D24: LLM HTTP timeout raised to 600 s for reasoning-effort max (R1)
+
+- Context: final live test run after the operator updated `.env` and restarted.
+  Live config: OpenCode Go endpoint
+  `https://opencode.ai/inference/go/openai/v1`, model `glm-5.3`, reasoning
+  effort `max`. A measured analyze call (30 articles × 2000 chars ≈ 65k chars,
+  13,313 prompt tokens) took 181.8 s and returned 5 valid themes (20,471
+  completion tokens incl. 19,534 reasoning). `llm.py`'s hardcoded
+  `httpx.Timeout(120.0)` cut off every attempt at 120 s; both runs were then
+  recorded `completed` with 0 themes/briefs/files/emails and no alert,
+  reproducing OI-25.
+- Decision (agent, R1): raise the LLM HTTP timeout from 120 s to 600 s in
+  `llm.py` (0.2.2). 600 s gives ~3× headroom over the measured call; no new
+  config surface.
+- Verified live after restart (catch-up runs 3 and 4): 160/190 full articles,
+  5 themes per interest, 10 summaries, briefs of 707/701 words, 12 markdown
+  files under `output/recipients/daniel/…/2026-12-16/`, 2 daily-brief emails
+  accepted by Gmail (`ai news`, `ai commentary`); 222 tests passed.
+- Hygiene: `.env` permissions normalized 0664 → 0600 per DEPLOYMENT.md/G1.
+- OI-25 (swallowed analysis/brief failures still record `completed` with
+  empty output) remains open; this change only removes the timeout trigger.
