@@ -5,8 +5,39 @@ happens. Format: version heading, date, grouped bullet points.
 
 ## 0.5.2 — 2026-10-20 (change, in progress)
 
+### Fixed
+
+- **Analyze input now samples every feed, not the first feed's backlog**
+  (`pipeline.py` 0.7.2, `prompts.py` 0.3.1, D25). The old
+  `articles[:30]` prefix followed storage/feed order; on a fresh scrape the
+  first feed (20 entries) plus 10 from the second filled the prompt and all
+  themes came from 1–2 feeds. Adds balanced round-robin selection across
+  feeds, preserves original article indices for source attribution, labels
+  each article with its feed, and strengthens the analyze prompt to prefer
+  cross-source themes. Live runs 7/8 each sampled 64 articles (6 per feed
+  across 10 feeds) and produced 5 themes spanning 2–6 feeds; 10 summaries,
+  2 briefs, 12 files, 2 daily-brief emails; 227 tests passed.
+- **LLM client timeout raised 120 s → 600 s** (`llm.py` 0.2.2, D24). With the
+  live config (`glm-5.3`, reasoning effort `max`) one analyze completion takes
+  ~182 s; the 120 s read timeout cut off all three attempts and both nightly
+  runs were recorded `completed` with empty output (OI-25 reproduced). Live
+  catch-up after the fix: runs 3/4 completed with 160/190 full articles, 5
+  themes each, 10 summaries, briefs of 707/701 words, 12 archive files and
+  2 daily-brief emails sent; `pytest tests/` 222 passed.
+- `.env` on this host normalized from mode 0664 to 0600 (DEPLOYMENT.md/G1).
+
 ### Changed
 
+- **Per-interest article scan limit raised 30 → 64** and exposed as
+  `max_themes_source_articles` in `INTEREST_DEFAULTS` / `INT_RANGES` (1..1000)
+  and `config/settings.example.toml` (was an undocumented internal fallback
+  ported from legacy code). The analyze output budget was raised 32,000 →
+  64,000 tokens because 64-article prompts at reasoning effort `max` exhausted
+  32k on reasoning alone (two null-content retries before a third succeeded;
+  the endpoint accepts 64,000).
+- **`max` reasoning effort accepted** by settings validation (`_EFFORT_LEVELS`),
+  the desktop client's global-settings selector, the example configuration,
+  and the API round-trip test — matching the live OpenCode Go configuration.
 - **LLM provider switched from OpenRouter to OpenCode Go** (D23). The live
   `config/settings.toml` now targets `https://opencode.ai/zen/go/v1` with the
   model id `glm-5.3-flash` in OpenCode's bare form — OpenRouter's

@@ -1,6 +1,6 @@
 """Global settings tab — mirrors GET/PUT /api/settings as a form."""
 
-# version: 0.6.1
+# version: 0.6.2
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from ..api import ApiClient
 from ..workers import iter_form_controls, show_error_with, submit
 
 _STAGES = ("analysis", "generation", "brief")
-_EFFORTS = ("", "low", "medium", "high")
+_EFFORTS = ("", "low", "medium", "high", "max")
 
 
 class SettingsTab(QWidget):

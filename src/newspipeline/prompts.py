@@ -10,7 +10,7 @@ the user prompt) which compose.py turns into a report document — the
 renderers never parse prose. The analysis stage answers with a JSON array.
 """
 
-# version: 0.3.0
+# version: 0.3.1
 
 from __future__ import annotations
 
@@ -28,6 +28,11 @@ ANALYZE_SYSTEM = (
     '  theme, even across outlets.\n'
     '- Where sources conflict, describe the disagreement and attribute each\n'
     '  claim; do not pick a side.\n'
+    '- Prefer themes that surface across multiple sources/feeds: when several\n'
+    '  articles from different feeds cover the same underlying story, group\n'
+    '  them into one theme. Avoid themes that merely collect unrelated posts\n'
+    '  from a single source; a single-source theme is justified only when the\n'
+    '  development is clearly significant.\n'
     '- Ignore navigation text, ads, paywall notices, and similar boilerplate\n'
     '  if it appears in the article text.\n'
     '- Write titles and descriptions in English.'
@@ -37,8 +42,10 @@ ANALYZE_USER = (
     'Analyze the numbered articles below. Identify up to {max_themes} major\n'
     'themes, in descending order of importance. If the material supports\n'
     'fewer distinct themes, return fewer — never pad, split, or invent to\n'
-    'reach the maximum. Prefer stories covered by several articles or with\n'
-    'significant developments over minor single-article items.\n'
+    'reach the maximum. Prefer stories covered by several sources/feeds or\n'
+    'with significant developments over minor single-article items. When the\n'
+    'same story appears in multiple feeds, make it one theme covering all\n'
+    'those sources rather than separate per-feed themes.\n'
     '\n'
     'For each theme provide:\n'
     '1. "title" — a concise, specific one-line headline stating the story,\n'
@@ -299,4 +306,4 @@ BRIEF_DE_USER = (
     '\n'
     'Schreibe auf Deutsch. Verwende deutsche Überschriften.'
 )
-# version: 0.3.0
+# version: 0.3.1

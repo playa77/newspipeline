@@ -26,7 +26,7 @@ body (G1): SMTP host/port/user live in settings.toml, the passwords stay
 in .env on the VPS and are managed over SSH, not HTTP.
 """
 
-# version: 0.6.0
+# version: 0.6.1
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ _LOOPBACK_NAMES = {"127.0.0.1", "localhost", "::1"}
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _LENGTH_MODES = ("full_article", "headers_only", "word_count")
 _DELIVERY_MODES = ("file", "email")
-_EFFORT_LEVELS = ("", "low", "medium", "high")
+_EFFORT_LEVELS = ("", "low", "medium", "high", "max")
 _STAGES = ("analysis", "generation", "brief")
 
 # Defaults applied on creation; every key stays individually editable.

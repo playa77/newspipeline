@@ -163,6 +163,10 @@ re-litigated)" block. Listed here for visibility; each stays closed unless re-op
   path (failure alerts per recipient resolution) never triggers.
   Repair: fail the run (or mark it degraded and alert) when analysis/brief
   stages error out. Owner: **agent + operator**.
+  - Re-confirmed live 2026-12-16: analysis hit the 120 s LLM HTTP timeout on
+    all 3 attempts; runs 1–2 were recorded `completed` with 0 themes/briefs,
+    0 files and 0 emails, with no failure alert. Timeout fixed (D24); the
+    silent-completion behaviour itself is still open.
 
 ### Class 6 — tooling/hygiene
 

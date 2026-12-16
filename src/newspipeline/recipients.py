@@ -1,6 +1,6 @@
 """Recipient inheritance and effective, isolated interest configurations."""
 
-# version: 0.6.0
+# version: 0.6.1
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ INTEREST_DEFAULTS: dict[str, Any] = {
     "start_time": "04:00",
     "interval_hours": 24,
     "max_themes": 5,
+    "max_themes_source_articles": 64,
     "enable_summary": True,
     "enable_script": False,
     "enable_script_de": False,
@@ -38,6 +39,7 @@ INTEREST_DEFAULTS: dict[str, Any] = {
 INT_RANGES: dict[str, tuple[int, int]] = {
     "interval_hours": (1, 168),
     "max_themes": (1, 100),
+    "max_themes_source_articles": (1, 1000),
     "target_summary_words": (1, 100_000),
     "target_script_words": (1, 100_000),
     "target_script_de_words": (1, 100_000),
