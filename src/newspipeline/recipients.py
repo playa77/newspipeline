@@ -1,6 +1,6 @@
 """Recipient inheritance and effective, isolated interest configurations."""
 
-# version: 0.6.1
+# version: 0.6.2
 
 from __future__ import annotations
 
@@ -34,6 +34,16 @@ INTEREST_DEFAULTS: dict[str, Any] = {
     "script_detail": "standard",
     "script_de_detail": "standard",
     "brief_detail": "standard",
+    # Editorial scope guidance key (ruhr | germany | geopolitics | markets),
+    # or a custom label forwarded verbatim to the prompts.
+    "editorial_scope": "",
+    # Morning-briefing deliverables (Phase 1). Market update is a separate
+    # interest-level output; intelligence analysis is one-time per theme.
+    "enable_market_update": False,
+    "market_comprehensiveness": "standard",
+    "market_instruments": [],
+    "enable_intelligence_analysis": False,
+    "intelligence_rapid_check": False,
 }
 
 INT_RANGES: dict[str, tuple[int, int]] = {

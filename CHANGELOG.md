@@ -3,6 +3,61 @@
 All notable changes to newspipeline are documented here, appended as work
 happens. Format: version heading, date, grouped bullet points.
 
+## 0.6.0 — 2026-12-23 (feature, in progress)
+
+### Added
+
+- **Morning-briefing Phase 1 expansion** (D26–D29, G11–G13): four standing
+  interests (Ruhr area, Germany, Geopolitics, Markets) with code-resident
+  editorial source catalog and scope guidance (`sources.py`, `scopes.py`),
+  factual source metadata stored with feeds/articles (`articles.source_meta`),
+  source-catalog + enable/disable APIs, and the opt-in
+  `newspipeline seed-phase1` command (never overwrites existing interests;
+  existing installs unchanged until configured).
+- **Separate market update deliverable** for the Markets interest:
+  deterministic sourced observations (ECB, FRED, Stooq) with Decimal-computed
+  changes, observation/comparison/status/delay labels, strict traceability
+  and no-trading-instruction validation, deterministic data-led fallback on
+  invalid/LLM/provider failure, one idempotent `market_updates` row per run,
+  and separate email + `market-update.md` archive output (never merged into
+  the brief or per-theme mail).
+- **One-time per-theme intelligence analysis** (optional per interest):
+  structured 12-section assessment with ACH/diagnosticity, assumptions,
+  premortem, scenarios/indicators, refusal rules and current-run evidence
+  traceability; one idempotent `intelligence_analysis` deliverable per theme
+  record; repair attempt then explicit failure/no-evidence disclosure;
+  `intelligence_rapid_check` labels output `Rapid assessment, unverified`;
+  delivered inside the theme email/archive report, never as a separate or
+  brief-embedded product.
+- New interest settings and validation (`editorial_scope`,
+  `enable_market_update`, `market_comprehensiveness`, `market_instruments`,
+  `enable_intelligence_analysis`, `intelligence_rapid_check`) incl. recipient
+  sparse inheritance/reset and desktop client **Morning briefing** controls;
+  paused definition updated to include the new deliverables.
+- New test suites: `tests/test_sources.py`,
+  `tests/test_phase1_standing_interests.py`, `tests/test_source_metadata.py`,
+  `tests/test_api_morning_options.py`, `tests/test_editorial_scopes.py`,
+  `tests/test_market_update.py`, `tests/test_intelligence_analysis.py`,
+  `tests/test_morning_briefing_e2e.py`, and
+  `client/tests/test_morning_briefing_controls.py`. Guard invariants G11
+  (market integrity/separation), G12 (one-time run-local intelligence
+  compliance), G13 (source neutrality and phase gate) added to DECISIONS.md.
+- **Version:** server `0.5.2 → 0.6.0`; desktop client `0.6.1 → 0.7.0`.
+
+### Changed
+
+- Pipeline run order is now scrape → analyze → generate → intelligence →
+  market → brief; the existing per-theme/per-interest outputs, configurations,
+  schedules, delivery isolation and security model remain intact.
+- `docs/morning-briefing.md` maps the Phase 1 product behavior to the
+  implementation; `docs/recipients.md`, `README.md`, `client/README.md`,
+  `DEPLOYMENT.md` and `AGENTS.md` document the new controls, settings,
+  additive schema, API, architecture notes and upgrade notes. No new `.env`
+  secrets or runtime dependencies.
+- **Verification:** 309 server tests passed and 14 client/offscreen tests
+  passed (final suite runs recorded on this working tree); all existing
+  G1–G10 guards remain green and unchanged.
+
 ## 0.5.2 — 2026-10-20 (change, in progress)
 
 ### Fixed

@@ -6,12 +6,12 @@ Schema notes:
   (DECISIONS.md D3); runs reference interests by name (D5)
 
 Tables: interest_scopes, runs, articles, themes, theme_articles,
-deliverables, briefs, pending_deliveries.
+deliverables, briefs, market_updates, pending_deliveries.
 A single connection guarded by a lock is shared between the Flask thread
 and the scheduler thread; WAL mode allows concurrent readers.
 """
 
-# version: 0.6.0
+# version: 0.8.1
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS runs (
     recipient_id TEXT NOT NULL DEFAULT '',
     scope_id INTEGER NOT NULL REFERENCES interest_scopes(id),
     status TEXT NOT NULL DEFAULT 'running',   -- running | completed | failed
-    current_stage TEXT,                        -- scrape | analyze | generate | brief
+    current_stage TEXT,                        -- scrape | analyze | generate | intelligence | market | brief
     error TEXT,
     run_date TEXT NOT NULL,                    -- YYYY-MM-DD (UTC)
     started_at TEXT NOT NULL,                  -- ISO 8601 UTC
@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS articles (
     excerpt TEXT,
     content TEXT,
     content_status TEXT NOT NULL,              -- full | excerpt | word_count
+    source_meta TEXT,                          -- factual source metadata JSON (nullable)
     UNIQUE(scope_id, url),
     UNIQUE(id, run_id),
     FOREIGN KEY(run_id, scope_id) REFERENCES runs(id, scope_id)
@@ -83,7 +84,7 @@ CREATE TABLE IF NOT EXISTS themes (
 CREATE TABLE IF NOT EXISTS deliverables (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     theme_id INTEGER NOT NULL REFERENCES themes(id),
-    deliverable_type TEXT NOT NULL,            -- summary | script | script_de
+    deliverable_type TEXT NOT NULL,            -- summary | script | script_de | intelligence_analysis
     content TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS briefs (
@@ -116,6 +117,12 @@ CREATE TABLE IF NOT EXISTS pending_deliveries (
     delivered_at TEXT
 );
 CREATE INDEX IF NOT EXISTS deliveries_due ON pending_deliveries(status, due_at);
+CREATE TABLE IF NOT EXISTS market_updates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL UNIQUE REFERENCES runs(id),
+    content TEXT NOT NULL,
+    word_count INTEGER NOT NULL
+);
 """
 
 _ALLOWED_RUN_UPDATE_COLS = {"status", "completed_at", "current_stage", "error"}
@@ -174,7 +181,15 @@ class Store:
             raise
         with self._lock:
             self._conn.executescript(_SCHEMA + _EXTRA_SCHEMA)
+            self._ensure_columns()
         logger.info("Store opened — db=%s", self._path)
+
+    def _ensure_columns(self) -> None:
+        """Additive column migrations for databases from older releases."""
+        columns = {r[1] for r in self._conn.execute("PRAGMA table_info(articles)")}
+        if columns and "source_meta" not in columns:
+            self._conn.execute("ALTER TABLE articles ADD COLUMN source_meta TEXT")
+            self._conn.commit()
 
     def _migrate(self) -> None:
         """Transactional, id-preserving upgrade of the old globally unique URL schema."""
@@ -347,16 +362,17 @@ class Store:
         excerpt: str | None,
         content: str | None,
         content_status: str,
+        source_meta: str | None = None,
     ) -> bool:
         """Insert an article; skip silently on duplicate URL. Returns True if inserted."""
         cur = self._execute(
             """INSERT INTO articles
                (run_id, scope_id, feed_name, url, title, author, published_at, scraped_at,
-                excerpt, content, content_status)
-               VALUES (?, (SELECT scope_id FROM runs WHERE id=?), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                excerpt, content, content_status, source_meta)
+               VALUES (?, (SELECT scope_id FROM runs WHERE id=?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (scope_id, url) DO NOTHING""",
             (run_id, run_id, feed_name, url, title, author, parse_rss_date(published_at),
-             utcnow_iso(), excerpt, content, content_status),
+             utcnow_iso(), excerpt, content, content_status, source_meta),
         )
         return cur.rowcount > 0
 
@@ -407,10 +423,37 @@ class Store:
 
     # ---- Deliverables ----
 
-    def insert_deliverable(self, *, theme_id: int, deliverable_type: str, content: str) -> None:
-        self._execute(
-            "INSERT INTO deliverables (theme_id, deliverable_type, content) VALUES (?, ?, ?)",
-            (theme_id, deliverable_type, content),
+    def insert_deliverable(
+        self, *, theme_id: int, deliverable_type: str, content: str,
+    ) -> bool:
+        """Insert a deliverable once per (theme_id, deliverable_type).
+
+        Idempotent: the check and insert share the store lock/transaction, so
+        re-rendering or re-delivering a theme can never create a second
+        record. Returns True when inserted, False when one already existed.
+        """
+        with self._lock, self._conn:
+            existing = self._conn.execute(
+                "SELECT 1 FROM deliverables WHERE theme_id = ? AND deliverable_type = ? LIMIT 1",
+                (theme_id, deliverable_type),
+            ).fetchone()
+            if existing is not None:
+                return False
+            self._conn.execute(
+                "INSERT INTO deliverables (theme_id, deliverable_type, content) VALUES (?, ?, ?)",
+                (theme_id, deliverable_type, content),
+            )
+            return True
+
+    def get_deliverable(
+        self, theme_id: int, deliverable_type: str,
+    ) -> dict[str, Any] | None:
+        """The stored deliverable for one (theme, type), or None."""
+        return self._row_to_dict(
+            self._execute(
+                "SELECT * FROM deliverables WHERE theme_id = ? AND deliverable_type = ? ORDER BY id LIMIT 1",
+                (theme_id, deliverable_type),
+            ).fetchone()
         )
 
     def get_deliverables_for_theme(self, theme_id: int) -> list[dict[str, Any]]:
@@ -435,6 +478,30 @@ class Store:
     def get_brief_for_run(self, run_id: int) -> dict[str, Any] | None:
         return self._row_to_dict(
             self._execute("SELECT * FROM briefs WHERE run_id = ? LIMIT 1", (run_id,)).fetchone()
+        )
+
+    # ---- Market updates ----
+
+    def insert_market_update(
+        self, *, run_id: int, content: str, word_count: int,
+    ) -> bool:
+        """Store one market-update document per run (idempotent).
+
+        Returns True when inserted, False when the run already has a row.
+        """
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                "INSERT INTO market_updates (run_id, content, word_count) "
+                "VALUES (?, ?, ?) ON CONFLICT(run_id) DO NOTHING",
+                (run_id, content, word_count),
+            )
+            return cur.rowcount > 0
+
+    def get_market_update_for_run(self, run_id: int) -> dict[str, Any] | None:
+        return self._row_to_dict(
+            self._execute(
+                "SELECT * FROM market_updates WHERE run_id = ? LIMIT 1", (run_id,)
+            ).fetchone()
         )
 
     # ---- Durable delivery queue (at-least-once after a crash) ----

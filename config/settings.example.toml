@@ -55,7 +55,9 @@ email = ""
 
 # ---------------------------------------------------------------------------
 # Interests: one [[interests]] block per topic. An interest is "paused" when
-# enable_summary, enable_script and enable_brief are all false.
+# enabled is false or enable_summary, enable_script, enable_script_de,
+# enable_brief, enable_market_update and enable_intelligence_analysis are all
+# false.
 # ---------------------------------------------------------------------------
 
 [[interests]]
@@ -90,6 +92,20 @@ target_brief_words = 690
 # themes and their articles are still generated, stored and archived — they
 # are just not mailed individually.
 email_themes = true
+# Editorial scope guidance: "ruhr" | "germany" | "geopolitics" | "markets",
+# or a custom scope label; empty = no scope guidance.
+editorial_scope = ""
+# Markets interest: a separate interest-level market update (not merged into
+# the daily brief or per-theme emails). Comprehensiveness: concise | standard | detailed.
+enable_market_update = false
+market_comprehensiveness = "standard"
+# Instrument ids for the market update; empty = use the built-in default set.
+market_instruments = []
+# One-time intelligence analysis per newly created run-local theme, controlled
+# independently per interest. intelligence_rapid_check selects the abbreviated
+# same-day check labelled "Rapid assessment, unverified".
+enable_intelligence_analysis = false
+intelligence_rapid_check = false
 
 # Delivery modes: any of "file", "email".
 delivery = ["file"]

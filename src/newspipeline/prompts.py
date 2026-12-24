@@ -10,7 +10,7 @@ the user prompt) which compose.py turns into a report document — the
 renderers never parse prose. The analysis stage answers with a JSON array.
 """
 
-# version: 0.3.1
+# version: 0.3.2
 
 from __future__ import annotations
 
@@ -28,6 +28,12 @@ ANALYZE_SYSTEM = (
     '  theme, even across outlets.\n'
     '- Where sources conflict, describe the disagreement and attribute each\n'
     '  claim; do not pick a side.\n'
+    '- Attribute every claim to its source. Distinguish reporting from commentary,\n'
+    '  official statements, and unverified claims. Do not treat repetition of the\n'
+    '  same claim by several outlets as corroboration. Do not merge incompatible\n'
+    '  accounts into an artificial consensus. Identify significant disagreements\n'
+    '  and missing material without deciding which account is correct.\n'
+    '- Never import material from other interests, other runs, or other sources.\n'
     '- Prefer themes that surface across multiple sources/feeds: when several\n'
     '  articles from different feeds cover the same underlying story, group\n'
     '  them into one theme. Avoid themes that merely collect unrelated posts\n'
@@ -306,4 +312,4 @@ BRIEF_DE_USER = (
     '\n'
     'Schreibe auf Deutsch. Verwende deutsche Überschriften.'
 )
-# version: 0.3.1
+# version: 0.3.2

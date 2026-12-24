@@ -40,11 +40,12 @@ Tabs:
   and `Inherit` selections preserve inheritance. Reparent children before
   deleting their parent.
 - **Interests** — the selected recipient's effective interests, feeds,
-  collection schedule, deliverables, analysis input, email overrides and
-  separate delivery schedule; create, edit, exclude, rename and trigger.
-  Saves override only changed settings. Restore one override (including feeds
-  or the delivery schedule) with **Restore inheritance for one setting…**,
-  or clear all local settings with **Use inherited settings for this interest**.
+  collection schedule, deliverables, morning-briefing controls, analysis input,
+  email overrides and separate delivery schedule; create, edit, exclude,
+  rename and trigger. Saves override only changed settings. Restore one
+  override (including feeds or the delivery schedule) with **Restore
+  inheritance for one setting…**, or clear all local settings with **Use
+  inherited settings for this interest**.
 - **Run history** — recent runs and queued delivery jobs for the selected
   recipient, including errors, due times and attempts. Select a failed job
   to retry delivery. Successful and pending jobs cannot be retried.
@@ -108,21 +109,54 @@ an earlier attempt partially succeeded. Recipient files live under
 `output/recipients/<id>/` on the server. See [recipient contracts](../docs/recipients.md)
 for inheritance, rename propagation and recovery details.
 
-Install client **0.6.1** alongside a server with the recipient API. After updating
-this repository, reinstall a copied client (`pip install --upgrade ./client`);
-restarting an old installation does not pick up source changes. For development:
+Install client **0.7.0** alongside a server with the morning-briefing and
+recipient API. After updating this repository, reinstall a copied client
+(`pip install --upgrade ./client`); restarting an old installation does not
+pick up source changes. For development:
 
 ```bash
 pip install -e ./client
 QT_QPA_PLATFORM=offscreen pytest client/tests/ -v
 ```
 
+### Morning briefing controls
+
+The **Interests** tab has a **Morning briefing** group for the new Phase 1
+per-interest settings (all sent as changed-only sparse overrides and
+inheritable/resettable through the recipient API):
+
+- **Market update (separate Markets-level email/report)** —
+  `enable_market_update`; the market update is delivered separately and never
+  merged into the brief or theme emails.
+- **Market comprehensiveness** — `market_comprehensiveness` combo with
+  `concise`, `standard`, `detailed`.
+- **Market instruments** — `market_instruments` comma-separated instrument ids
+  (for example `dax, eur_usd, sp500, us_10y, brent`); blank means the built-in
+  default set. Duplicates/blank entries are dropped on save; the server
+  validates unique non-empty ids (max 50).
+- **One-time intelligence analysis for each new theme** —
+  `enable_intelligence_analysis`; one analysis per newly created theme record,
+  delivered in that theme's email/archive report only.
+- **Use abbreviated same-day check (labels 'Rapid assessment, unverified')** —
+  `intelligence_rapid_check`.
+- **Editorial scope** — `editorial_scope`; `ruhr`, `germany`, `geopolitics`,
+  `markets`, a custom label, or empty (max 500 characters).
+
+The controls enable/disable with the editor, show defaults for older interests,
+round-trip the six keys through the validated server API (including recipient
+sparse override/inherit reset), and count toward the paused notice. The
+advanced complete-configuration JSON editor also accepts these fields. See
+[docs/morning-briefing.md](../docs/morning-briefing.md) for behavior and API
+details; the existing reinstall/editable-install note above still applies.
+
 Manual desktop checks: connect over SSH; create two recipients sharing an
 interest name; change one recipient's feeds/settings and check the other;
 change a shared template and verify unoverridden values propagate; restore one
 override; exclude/restore a subscription; switch recipients while requests are
-in flight; inspect and retry a failed delivery; disconnect/reconnect cleanly.
-Offscreen tests exercise API routing, editor saves and recipient switching;
-visual desktop rendering and a live remote SSH session remain manual checks.
+in flight; inspect and retry a failed delivery; edit the Morning briefing
+controls and verify the payload/read-back; disconnect/reconnect cleanly.
+Offscreen tests exercise API routing, editor saves, morning-briefing controls
+and recipient switching; visual desktop rendering and a live remote SSH session
+remain manual checks.
 
-# version: 0.6.1
+# version: 0.7.0
