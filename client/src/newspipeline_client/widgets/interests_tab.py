@@ -3,12 +3,13 @@
 Covers feature parity with the old web UI (W6): interest create/edit/
 delete, feed add/remove (WP7 convention: no in-place feed edit), schedule,
 deliverable toggles with word targets, delivery modes with per-interest
-recipient override and a per-theme email toggle, paused state made
+recipient override and a per-theme email toggle, morning-briefing controls
+(market update and one-time intelligence analysis), paused state made
 discoverable, trigger-now, and
 first-class rename (D11) with a trivial confirm — history is preserved.
 """
 
-# version: 0.6.1
+# version: 0.7.0
 
 from __future__ import annotations
 
@@ -161,6 +162,42 @@ class InterestsTab(QWidget):
             grid.addWidget(detail, row, 2)
             self.detail_levels[kind] = detail
         right.addWidget(deliverables_box)
+
+        morning_box = QGroupBox("Morning briefing")
+        morning_form = QFormLayout(morning_box)
+        self.enable_market_update = QCheckBox(
+            "Market update (separate Markets-level email/report)"
+        )
+        self.enable_market_update.stateChanged.connect(
+            lambda *_: self._update_paused_notice()
+        )
+        morning_form.addRow(self.enable_market_update)
+        self.market_comprehensiveness = QComboBox()
+        for level in ("concise", "standard", "detailed"):
+            self.market_comprehensiveness.addItem(level, level)
+        morning_form.addRow("Market comprehensiveness", self.market_comprehensiveness)
+        self.market_instruments = QLineEdit()
+        self.market_instruments.setPlaceholderText(
+            "comma-separated instrument ids (e.g. dax, eur_usd, sp500, us_10y, brent)"
+        )
+        morning_form.addRow("Market instruments", self.market_instruments)
+        self.enable_intelligence_analysis = QCheckBox(
+            "One-time intelligence analysis for each new theme"
+        )
+        self.enable_intelligence_analysis.stateChanged.connect(
+            lambda *_: self._update_paused_notice()
+        )
+        morning_form.addRow(self.enable_intelligence_analysis)
+        self.intelligence_rapid_check = QCheckBox(
+            "Use abbreviated same-day check (labels 'Rapid assessment, unverified')"
+        )
+        morning_form.addRow(self.intelligence_rapid_check)
+        self.editorial_scope = QLineEdit()
+        self.editorial_scope.setPlaceholderText(
+            "ruhr, germany, geopolitics, markets, or custom scope"
+        )
+        morning_form.addRow("Editorial scope", self.editorial_scope)
+        right.addWidget(morning_box)
 
         input_box = QGroupBox("Analysis input")
         input_form = QFormLayout(input_box)
@@ -319,6 +356,23 @@ class InterestsTab(QWidget):
         self.email_mode.setChecked("email" in modes)
         self.email_themes.setChecked(bool(interest.get("email_themes", True)))
         self.email_recipient.setText(interest.get("email_recipient", ""))
+        self.enable_market_update.setChecked(
+            bool(interest.get("enable_market_update", False))
+        )
+        index = self.market_comprehensiveness.findData(
+            interest.get("market_comprehensiveness", "standard")
+        )
+        self.market_comprehensiveness.setCurrentIndex(max(0, index))
+        self.market_instruments.setText(
+            ", ".join(interest.get("market_instruments") or [])
+        )
+        self.enable_intelligence_analysis.setChecked(
+            bool(interest.get("enable_intelligence_analysis", False))
+        )
+        self.intelligence_rapid_check.setChecked(
+            bool(interest.get("intelligence_rapid_check", False))
+        )
+        self.editorial_scope.setText(interest.get("editorial_scope") or "")
         self.feeds_list.clear()
         for feed in interest.get("feeds", []):
             label = f"{feed.get('name', '?')} — {feed.get('url', '')}"
@@ -329,7 +383,11 @@ class InterestsTab(QWidget):
         self._baseline_payload = self._collect_payload()
 
     def _update_paused_notice(self) -> None:
-        any_enabled = any(box.isChecked() for box, _ in self.deliverables.values())
+        any_enabled = (
+            any(box.isChecked() for box, _ in self.deliverables.values())
+            or self.enable_market_update.isChecked()
+            or self.enable_intelligence_analysis.isChecked()
+        )
         self.paused_notice.setVisible(
             self._current_name is not None and not any_enabled
         )
@@ -340,6 +398,12 @@ class InterestsTab(QWidget):
         for box, words in self.deliverables.values():
             box.setEnabled(enabled)
             words.setEnabled(enabled)
+        for box in (
+            self.enable_market_update,
+            self.enable_intelligence_analysis,
+            self.intelligence_rapid_check,
+        ):
+            box.setEnabled(enabled)
         self.file_mode.setEnabled(enabled)
         self.email_mode.setEnabled(enabled)
         self.email_themes.setEnabled(enabled)
@@ -360,6 +424,12 @@ class InterestsTab(QWidget):
             "email_themes": self.email_themes.isChecked(),
             "input_data_length_mode": self.length_mode.currentData(),
             "input_word_count": self.input_word_count.value(),
+            "enable_market_update": self.enable_market_update.isChecked(),
+            "market_comprehensiveness": self.market_comprehensiveness.currentData(),
+            "market_instruments": _split_instruments(self.market_instruments.text()),
+            "enable_intelligence_analysis": self.enable_intelligence_analysis.isChecked(),
+            "intelligence_rapid_check": self.intelligence_rapid_check.isChecked(),
+            "editorial_scope": self.editorial_scope.text().strip(),
         }
         for flag, (box, words) in self.deliverables.items():
             payload[flag] = box.isChecked()
@@ -570,3 +640,13 @@ def _words_for(flag: str) -> str:
         "enable_script_de": "target_script_de_words",
         "enable_brief": "target_brief_words",
     }[flag]
+
+
+def _split_instruments(text: str) -> list[str]:
+    """Parse comma-separated instrument ids, deduped in input order."""
+    instruments: list[str] = []
+    for part in text.split(","):
+        value = part.strip()
+        if value and value not in instruments:
+            instruments.append(value)
+    return instruments

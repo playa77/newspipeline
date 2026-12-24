@@ -119,6 +119,20 @@ sudo systemctl restart newspipeline    # only when the code (not just config) ch
 uv pip install -e ".[dev]" --python .venv/bin/python
 ```
 
+### Upgrade note — 0.6.0 morning-briefing Phase 1 (additive)
+
+Store startup applies only additive schema changes: it adds the nullable
+`articles.source_meta` column to existing databases and creates the
+`market_updates` table if absent; existing tables, ids and content are
+preserved. There are **no new `.env` keys or secrets**, no new runtime
+dependencies and no change to the SSH/loopback security model. Existing
+installs and interests behave exactly as before until configured: the new
+interest settings default to off/empty, and `newspipeline seed-phase1` is
+opt-in for appending the four standing interests (`Ruhr area`, `Germany`,
+`Geopolitics`, `Markets`) without overwriting existing interests. Restart the
+service after pulling so the additive schema check runs. No extra service or
+system account is needed.
+
 ## Backup (suggested, not yet configured)
 
 All state is self-contained under `/home/devops/newspipeline` (`data/news.db`,
@@ -129,6 +143,9 @@ sufficient; the backup must not be world-readable (it contains `.env`).
 
 - State must stay under `NEWSPIPELINE_HOME`; the unit's
   `ReadWritePaths` enforces the write side of that.
+- The 0.6.0 morning-briefing upgrade is additive (`articles.source_meta`,
+  `market_updates`) and needs no new `.env` secrets or packages; see the
+  upgrade note above.
 - Renames go exclusively through `POST /api/interests/<name>/rename`; never
   edit interest names in settings.toml directly.
 - This file is safe to commit — no secrets here. Operator credentials live
@@ -157,7 +174,9 @@ to NEWSPIPELINE_HOME unless output_dir is absolute); ensure the service user
 
 Reinstall the desktop distribution separately after this upgrade:
 `pip install --upgrade ./client` on each administration desktop, then restart
-`newspipeline-client`. Client 0.6.1 requires the recipient-capable server API;
-updating only the server does not update a copied desktop installation. Verify
-two recipient scopes, shared-template inheritance and delivery retries using
-the [client checklist](client/README.md).
+`newspipeline-client`. Client 0.7.0 requires the morning-briefing/recipient-
+capable server API; updating only the server does not update a copied desktop
+installation. Verify two recipient scopes, shared-template inheritance,
+delivery retries and the new **Morning briefing** controls (market update,
+intelligence analysis, instrument ids, editorial scope) using the
+[client checklist](client/README.md).

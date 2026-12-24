@@ -7,7 +7,7 @@ the scheduler (WP6) after a pipeline run finishes; also provides the
 failure-alert path for failed runs.
 """
 
-# version: 0.6.0
+# version: 0.7.0
 
 from __future__ import annotations
 
@@ -54,6 +54,7 @@ def deliver_run(
 
     brief_row = store.get_brief_for_run(run_id)
     brief = brief_row["content"] if brief_row else None
+    market_row = store.get_market_update_for_run(run_id)
     themes = store.get_themes_for_run(run_id)
     deliverables_by_theme = {
         t["id"]: store.get_deliverables_for_theme(t["id"]) for t in themes
@@ -75,6 +76,7 @@ def deliver_run(
             deliverables_by_theme=deliverables_by_theme,
             store=store,
             run_id=run_id,
+            market_update=(market_row or {}).get("content"),
         )
 
     if "email" in modes:
@@ -121,6 +123,9 @@ def dispatch_finished_run(
             snapshot = {k: v for k, v in interest.items() if k in (
                 "name", "recipient_id", "delivery", "email_themes", "enable_summary",
                 "enable_script", "enable_script_de", "enable_brief",
+                "enable_market_update", "market_comprehensiveness",
+                "market_instruments", "enable_intelligence_analysis",
+                "intelligence_rapid_check", "editorial_scope",
             )}
             snapshot["email_recipient"] = resolve_recipient(interest, settings)
             payload = {

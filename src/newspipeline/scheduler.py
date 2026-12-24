@@ -10,12 +10,14 @@ event loop (Flask is sync — D2). Semantics:
   a completed or in-flight run already covers that slot (a restart must not
   repeat a run that happened; D16)
 - startup sweep: orphaned 'running' rows are marked failed (D10, serve only)
-- an interest is "paused" when all four deliverable types are disabled
+- an interest is "paused" when enabled is false or all deliverable types
+  (summary, script, script_de, brief, market update, intelligence analysis)
+  are disabled
 - scheduled delivery jobs are drained independently of collection/LLM access
 - per-interest concurrency guard: never two runs of the same interest
 """
 
-# version: 0.6.0
+# version: 0.6.1
 
 from __future__ import annotations
 
@@ -104,9 +106,12 @@ def find_most_recent_missed(
 
 
 def is_paused(interest: dict[str, Any]) -> bool:
-    """An interest is paused when all deliverable types are disabled."""
+    """An interest is paused when disabled or all deliverable types are off."""
     return not interest.get("enabled", True) or not any(
-        interest.get(k) for k in ("enable_summary", "enable_script", "enable_script_de", "enable_brief")
+        interest.get(k) for k in (
+            "enable_summary", "enable_script", "enable_script_de", "enable_brief",
+            "enable_market_update", "enable_intelligence_analysis",
+        )
     )
 
 

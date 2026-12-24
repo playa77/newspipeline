@@ -23,7 +23,7 @@ Model rules:
   from dicts (as delivered by the LLM) and compared in tests.
 """
 
-# version: 0.2.0
+# version: 0.3.0
 
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ class Source:
     url: str
     publisher: str = ""
     date: str = ""
+    source_type: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Source":
@@ -53,12 +54,25 @@ class Source:
             url=str(data.get("url") or "").strip(),
             publisher=str(data.get("publisher") or "").strip(),
             date=str(data.get("date") or "").strip(),
+            source_type=str(data.get("source_type") or "").strip(),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "title": self.title,
+            "url": self.url,
+            "publisher": self.publisher,
+            "date": self.date,
+            "source_type": self.source_type,
+        }
 
     @property
     def attribution(self) -> str:
-        """'Publisher, date' — whichever parts exist, else empty."""
-        return ", ".join(part for part in (self.publisher, self.date) if part)
+        """'Publisher, date' — whichever parts exist — plus ' — type'."""
+        base = ", ".join(part for part in (self.publisher, self.date) if part)
+        if not self.source_type:
+            return base
+        return f"{base} — {self.source_type}" if base else self.source_type
 
 
 @dataclass(frozen=True)
@@ -158,15 +172,7 @@ class Document:
                         item for block in section.blocks if isinstance(block, Bullets)
                         for item in block.items
                     ],
-                    "sources": [
-                        {
-                            "title": source.title,
-                            "url": source.url,
-                            "publisher": source.publisher,
-                            "date": source.date,
-                        }
-                        for source in section.sources
-                    ],
+                    "sources": [source.to_dict() for source in section.sources],
                 }
                 for section in self.sections
             ],

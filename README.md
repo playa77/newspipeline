@@ -8,12 +8,13 @@ client** GUI over an SSH tunnel.
 
 Python 3.12+, no Docker, no database server, no build step.
 
-> Status: **0.5.2 (in progress)** — fully implemented; guard-test suite green
-> (222 tests, `pytest tests/`; additional offscreen client tests in
+> Status: **0.6.0 (in progress)** — fully implemented; guard-test suite green
+> (**309 server tests**, `pytest tests/`; **14 offscreen client tests** in
 > `client/tests/`). Decisions and invariants:
 > [DECISIONS.md](DECISIONS.md);
 > changes: [CHANGELOG.md](CHANGELOG.md); this-host deployment:
-> [DEPLOYMENT.md](DEPLOYMENT.md).
+> [DEPLOYMENT.md](DEPLOYMENT.md); morning-briefing Phase 1 guide:
+> [docs/morning-briefing.md](docs/morning-briefing.md).
 
 ## Architecture
 
@@ -32,7 +33,7 @@ A localhost Host/Origin gate is kept as defense-in-depth against
 browser-originated requests on the machines themselves.
 
 - Multiple **interests** (topics), each with its own feeds, schedule,
-  deliverable toggles, and delivery modes
+  editorial scope, deliverable toggles, and delivery modes
 - Pipeline stages: **scrape** (RSS + full-article extraction; outbounds are
   rate-limited by a politeness layer — 2 s minimum request gap, bounded
   transient retry with capped `Retry-After` handling, browser User-Agent with
@@ -40,7 +41,23 @@ browser-originated requests on the machines themselves.
   D19 in DECISIONS.md) →
   **analyze** (LLM theme identification from a per-interest sample balanced
   round-robin across feeds, up to 64 articles by default) → **generate** (summary,
-  EN/DE YouTube scripts) → **brief** (daily synthesis)
+  EN/DE YouTube scripts) → **intelligence** (optional one-time per-theme
+  analysis) → **market** (optional separate interest-level update) → **brief**
+  (daily synthesis)
+- **Morning briefing Phase 1** (D26–D29): four standing interests — **Ruhr
+  area**, **Germany**, **Geopolitics**, **Markets** — with editorial scope
+  guidance per interest; a code-resident source catalog with factual metadata
+  (country/region, language, ownership/affiliation, status, content type,
+  syndication — not credibility tiers) carried on feeds and
+  `articles.source_meta`; a separate **market update** (sourced ECB/FRED/Stooq
+  observations with Decimal-computed changes, deterministic fallback, its own
+  email and `market-update.md` archive file); and optional **one-time
+  per-theme intelligence analysis** (structured 12-section assessment,
+  ACH/diagnosticity, validation, explicit failure/no-estimate disclosure).
+  Source-catalog enablement and `newspipeline seed-phase1` are opt-in; existing
+  configurations are unchanged. **Phase 2** (X/YouTube source ingestion) is
+  deferred until explicit Phase 1 approval — existing EN/DE YouTube-script
+  outputs remain. See [docs/morning-briefing.md](docs/morning-briefing.md).
 - **Report documents**: every generate/brief answer is stored as a document
   (headline, deck, sections, per-topic sources — `document.py`, built by
   `compose.py`). The HTML email, the plain-text mail part and the markdown
@@ -113,6 +130,7 @@ reference).
 # Manually, once (interests run sequentially, then delivery is dispatched):
 newspipeline run --interest "Example"   # one interest, even if paused
 newspipeline run --all                  # all non-paused interests
+newspipeline seed-phase1                # opt-in: append missing Phase 1 standing interests
 
 # Continuously (JSON API + scheduler):
 newspipeline serve                      # binds 127.0.0.1:8421
@@ -134,8 +152,43 @@ rows: a concurrent `serve` process may legitimately own a running row.
   immediately after startup — unless a completed (or still in-flight) run
   already covers that slot, so a restart never repeats a run that happened.
   A slot whose run failed or was interrupted is retried.
-- **Paused interests** (all deliverables disabled) never run on a
-  schedule; `run --interest NAME` can still force one manually.
+- **Paused interests** (disabled or all deliverables off, including market
+  update and intelligence analysis) never run on a schedule; `run --interest
+  NAME` can still force one manually.
+- **`seed-phase1`** is opt-in: it appends only missing standing interests
+  (`Ruhr area`, `Germany`, `Geopolitics`, `Markets`) and never overwrites an
+  existing interest. Existing installs are unaffected until configured.
+
+## Morning briefing (Phase 1)
+
+Each recipient's morning briefing is the set of independent interest runs and
+their existing per-theme/per-interest outputs — there is no consolidated
+email or cross-interest pool. Phase 1 adds:
+
+- **Four standing interests** with `editorial_scope` guidance: `ruhr`
+  (Ruhr area), `germany`, `geopolitics`, `markets`; custom scopes are
+  forwarded to prompts.
+- **Source catalog and metadata:** `GET /api/source-catalog?scope=` lists
+  factual source metadata; `POST /api/interests/<name>/sources` and its
+  recipient equivalent enable a catalog source; `DELETE .../sources/<id>`
+  disables it. Feeds carry metadata fields (`source_id`, `country`, `region`,
+  `language`, `ownership`, `affiliation`, `status`, `content_type`,
+  `syndication`) snapshotted into `articles.source_meta` and shown to
+  prompts/attribution. X/YouTube ingestion is rejected as Phase 2.
+- **Market update** (`enable_market_update`, `market_comprehensiveness`,
+  `market_instruments`): deterministic sourced observations with
+  Decimal-computed changes, traceability/no-trading-instruction validation,
+  data-led fallback, and a separate email + `market-update.md` archive file
+  never merged into the brief or theme emails.
+- **One-time intelligence analysis** (`enable_intelligence_analysis`,
+  `intelligence_rapid_check`): optional per interest, exactly one 12-section
+  validated analysis per newly created theme record, rapid label
+  `Rapid assessment, unverified`, delivered within the theme email/archive
+  report only.
+- **API/client controls:** new validated interest options (and sparse
+  recipient inheritance/reset) plus the desktop client's **Morning briefing**
+  controls. Full reference and implementation map:
+  [docs/morning-briefing.md](docs/morning-briefing.md).
 
 ## Client (desktop)
 
@@ -156,9 +209,11 @@ normal SSH key.
 
 The desktop administration client manages all recipients from one connection.
 Use **Recipients and defaults** for recipient inheritance and shared templates;
-the recipient selector scopes **Interests** and **Run history**. See the
+the recipient selector scopes **Interests** and **Run history**. The Interests
+tab includes **Morning briefing** controls for market update, intelligence
+analysis, instrument ids and editorial scope. See the
 [client guide](client/README.md) for configuration editing and the upgrade to
-client 0.6.1.
+client 0.7.0.
 
 The client's tunnel spawn runs `ssh` with `BatchMode=yes`, which cannot
 prompt for a password even when the server allows one. For
@@ -186,10 +241,15 @@ history — renaming asks a trivial confirmation.
 ## Output (server-side archive)
 
 - Local files: `<output_dir>/<interest>/<run-date>/` under
-  `NEWSPIPELINE_HOME` — an archive on the VPS
+  `NEWSPIPELINE_HOME` — an archive on the VPS (brief, per-theme reports
+  including any one-time intelligence analysis, and optional
+  `market-update.md`)
 - Email: the daily brief, plus one email per theme with its enabled
-  deliverables — unless the interest sets `email_themes = false`, in which
-  case the brief is its only mail
+  deliverables (including the intelligence analysis when enabled) — unless the
+  interest sets `email_themes = false`, in which case the brief is its only
+  per-theme/topic mail — plus, when enabled, a separate Markets interest
+  market-update email. The market update is never merged into the brief or
+  theme emails.
 - Run history and all scraped articles: `data/news.db` (SQLite)
 
 Runs are linked to interests **by name**. Deleting an interest still
@@ -269,12 +329,14 @@ pytest tests/ -v
 QT_QPA_PLATFORM=offscreen pytest client/tests/ -v
 ```
 
-The suite includes the guard tests G1–G10 (secrets, URL dedupe, scheduler
+The suite includes the guard tests G1–G13 (secrets, URL dedupe, scheduler
 semantics, language detection, end-to-end run, event-loop responsiveness,
 SMTP TLS verification, rename-preserves-history, startup sweep, LLM
-null-content) defined
-in DECISIONS.md; tests run entirely against local fixtures and never
-touch the real `config/settings.toml`, `.env`, or `data/news.db`.
+null-content, market integrity/separation, one-time run-local intelligence
+compliance, source neutrality and phase gate) defined in DECISIONS.md; tests
+run entirely against local fixtures and never touch the real
+`config/settings.toml`, `.env`, or `data/news.db`. Current measured counts:
+**309 server tests** and **14 offscreen client tests**.
 
 ## Human-verification checklist
 
@@ -306,7 +368,8 @@ against the current install.
 
 Project decisions and invariants: [DECISIONS.md](DECISIONS.md).
 Deployment: [DEPLOYMENT.md](DEPLOYMENT.md). Changes:
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md). Morning-briefing Phase 1 guide:
+[docs/morning-briefing.md](docs/morning-briefing.md).
 
 ## License
 

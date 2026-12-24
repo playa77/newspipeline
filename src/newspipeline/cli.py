@@ -7,9 +7,11 @@ Commands:
            sweeps orphaned run rows (serve-only, DECISIONS.md D10)
   serve  — start the JSON configuration API + built-in scheduler,
            bound to the loopback interface (tunnel trust boundary, D7)
+  seed-phase1 — append the four Phase 1 standing interests to settings.toml
+           without overwriting existing interests
 """
 
-# version: 0.6.0
+# version: 0.6.1
 
 from __future__ import annotations
 
@@ -123,6 +125,33 @@ def _cmd_run(interest: str | None, run_all: bool, recipient_id: str | None = Non
     return 1 if failures else 0
 
 
+def _cmd_seed_phase1() -> int:
+    """Append the Phase 1 standing interests that are not already present."""
+    from newspipeline.sources import build_standing_interests
+
+    with config.mutation_lock:
+        settings = config.load_settings()
+        interests = settings.setdefault("interests", [])
+        existing = {
+            i.get("name") for i in interests if isinstance(i, dict)
+        }
+        added: list[str] = []
+        for interest in build_standing_interests():
+            name = interest["name"]
+            if name in existing:
+                continue
+            interests.append(interest)
+            existing.add(name)
+            added.append(name)
+        if not added:
+            print("phase 1 interests already present")
+            return 0
+        config.save_settings(settings)
+        for name in added:
+            print(f"added: {name}")
+    return 0
+
+
 def _cmd_serve(host: str, port: int, no_scheduler: bool) -> int:
     if host not in ("127.0.0.1", "localhost", "::1"):
         # The API rejects non-loopback Host headers (web/app.py origin
@@ -178,6 +207,11 @@ def main() -> int:
     serve_p.add_argument("--port", type=int, default=8421, help="listen port (default 8421)")
     serve_p.add_argument("--no-scheduler", action="store_true", help="run API without the scheduler")
 
+    sub.add_parser(
+        "seed-phase1",
+        help="append the four Phase 1 standing interests to settings.toml",
+    )
+
     args = parser.parse_args()
     if args.command == "init":
         return _cmd_init()
@@ -185,6 +219,8 @@ def main() -> int:
         return _cmd_run(args.interest, args.all, args.recipient)
     if args.command == "serve":
         return _cmd_serve(args.host, args.port, args.no_scheduler)
+    if args.command == "seed-phase1":
+        return _cmd_seed_phase1()
     return 2
 
 

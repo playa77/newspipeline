@@ -80,7 +80,46 @@ Deliverables use the existing independent toggles and word targets:
 `script_detail`, `script_de_detail`, and `brief_detail` settings accept
 `concise`, `standard`, or `detailed`. The detail setting is included in the LLM
 prompt with the word target; model output length remains a target, not a hard
-truncation limit. An interest with all four deliverables disabled is paused.
+truncation limit. An interest is paused when `enabled = false` or when all of
+these deliverables are disabled: the four above plus the morning-briefing
+`enable_market_update` and `enable_intelligence_analysis` toggles.
+
+### Morning-briefing deliverables and settings
+
+The Phase 1 expansion adds per-interest keys, all inherited through the same
+sparse shared-default/parent/recipient mechanism and individually resettable
+via `{"inherit": [...]}`:
+
+| Key | Default | Meaning / validation |
+|---|---|---|
+| `editorial_scope` | `""` | `ruhr`, `germany`, `geopolitics`, `markets`, a custom label, or empty; stripped string max 500 characters |
+| `enable_market_update` | `false` | boolean; interest-level market update (separate output) |
+| `market_comprehensiveness` | `"standard"` | `concise`, `standard`, or `detailed` |
+| `market_instruments` | `[]` | list of unique stripped non-empty instrument ids, max 50; empty uses the built-in default instrument set |
+| `enable_intelligence_analysis` | `false` | boolean; one-time analysis for each newly created run-local theme |
+| `intelligence_rapid_check` | `false` | boolean; abbreviated same-day check labelled `Rapid assessment, unverified` |
+
+Omitted fields inherit; `false`, `""` and `[]` are explicit overrides.
+Existing configurations and interests remain valid and unchanged — missing
+keys resolve to these defaults at runtime and are only persisted when edited.
+Validation rejects wrong types, unknown fields, invalid comprehensiveness
+values, duplicate/blank/non-string/over-50 instrument lists and
+`editorial_scope` values over 500 characters (400, configuration unchanged).
+
+**Delivery isolation (no recipient-wide consolidation).** Recipients still
+receive independent per-interest/per-theme outputs; no consolidated email or
+shared editorial pool is created. When enabled, the market update is delivered
+as its own interest-level email and its own `market-update.md` archive report;
+it is never merged into the daily brief or a per-theme email, and its delivery
+does not change `email_themes` or brief content. The one-time intelligence
+analysis is part of the theme's deliverables: it appears in the theme email
+only when `email_themes` is enabled, never as a standalone/recipient-wide
+email, and remains in the theme's archive report when file delivery is enabled
+even if per-theme emails are suppressed. The daily brief never contains full
+intelligence assessments or the market update. Scheduled-delivery payload
+snapshots retain these six non-secret keys alongside the other interest
+settings. Details and implementation mapping:
+[morning-briefing.md](morning-briefing.md).
 
 ## Delivery timing and routing
 
@@ -143,8 +182,18 @@ or secret-setting endpoints have been added; manage through the SSH tunnel.
 | `POST .../<name>/trigger` | Trigger only this recipient's interest |
 | `POST .../<name>/feeds` | Add a feed, materializing a local list override |
 | `DELETE .../<name>/feeds/<index>` | Remove an inherited/local feed from this recipient only |
+| `POST .../<name>/sources` | Enable a catalog source (body `{"source_id": "..."}`); sparse `feeds` override |
+| `DELETE .../<name>/sources/<source_id>` | Disable an enabled catalog source for this recipient only |
 | `GET /api/deliveries?recipient=<id>` | Job status without stored routing payloads |
 | `POST /api/deliveries/<run-id>/retry?recipient=<id>` | Retry a failed job in this recipient scope |
+
+Source-catalog routes also exist for legacy interests: `GET /api/source-catalog`
+(optional `?scope=ruhr|germany|geopolitics|markets`), `POST /api/interests/<name>/sources`
+and `DELETE /api/interests/<name>/sources/<source_id>`. Enabling uses the
+catalog entry's verified feed URL and copies its factual metadata; unknown
+source → 404, missing feed URL → 400, already-enabled URL → 409. See
+[morning-briefing.md](morning-briefing.md) for catalog metadata policy and the
+Phase 2 X/YouTube rejection.
 
 For recipient and shared-default PUT requests, omitted fields revert to
 inheritance: send the complete desired raw configuration. Interest PUT requests
@@ -203,6 +252,14 @@ Store startup transactionally upgrades the old schema:
 - Existing run/article/theme/deliverable/brief ids and contents are preserved.
   Foreign keys are checked before committing. Corrupt legacy references abort
   and roll back the migration.
+- The morning-briefing upgrade is additive: `articles.source_meta` stores
+  factual source metadata JSON (nullable; added to existing databases by
+  `Store._ensure_columns`) and `market_updates` stores one optional market
+  document per run. Per-theme intelligence analyses are `deliverables` rows of
+  type `intelligence_analysis`. Feeds may carry metadata fields `source_id`,
+  `country`, `region`, `language`, `ownership`, `affiliation`, `status`,
+  `content_type`, `syndication`; omitted fields normalize to empty strings and
+  article prompts render `Source metadata: unspecified` when absent.
 
 A repeated URL is suppressed across runs of the **same recipient/interest**.
 The same URL is independently eligible in another interest or recipient. Renames

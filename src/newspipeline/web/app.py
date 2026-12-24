@@ -18,7 +18,12 @@ status code):
   POST   /api/interests/<name>/trigger      run now via the scheduler thread
   POST   /api/interests/<name>/feeds        add a feed
   DELETE /api/interests/<name>/feeds/<i>    remove feed i
+  GET    /api/source-catalog                Phase 1 source catalog (?scope=)
+  POST   /api/interests/<name>/sources      enable a catalog source
+  DELETE /api/interests/<name>/sources/<id> disable a catalog source
 
+Recipient-scoped equivalents (including catalog source enable/disable
+parity) live in ``recipient_api.py`` and share ``_validate_interest``.
 Feeds are add/remove only (WP7 convention); editing a feed is remove+add.
 Every mutating route holds ``config.mutation_lock`` across its
 load→mutate→save cycle. Secrets never appear in any request or response
@@ -26,7 +31,7 @@ body (G1): SMTP host/port/user live in settings.toml, the passwords stay
 in .env on the VPS and are managed over SSH, not HTTP.
 """
 
-# version: 0.6.1
+# version: 0.7.1
 
 from __future__ import annotations
 
@@ -38,7 +43,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, request
 
-from newspipeline import __version__, config
+from newspipeline import __version__, config, sources
 from newspipeline.recipients import INTEREST_DEFAULTS as _INTEREST_DEFAULTS, INT_RANGES as _INT_RANGES
 from newspipeline.scheduler import is_paused
 from newspipeline.store import Store
@@ -56,6 +61,7 @@ _LENGTH_MODES = ("full_article", "headers_only", "word_count")
 _DELIVERY_MODES = ("file", "email")
 _EFFORT_LEVELS = ("", "low", "medium", "high", "max")
 _STAGES = ("analysis", "generation", "brief")
+_MARKET_COMPREHENSIVENESS = ("concise", "standard", "detailed")
 
 # Defaults applied on creation; every key stays individually editable.
 
@@ -82,10 +88,29 @@ def _json_body() -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+_PHASE2_ERROR = "X and YouTube source ingestion is Phase 2 and not enabled"
+_PHASE2_FEED_KEYS = ("source_kind", "platform", "source_type")
+_METADATA_ALLOWED = {
+    "status": sources.STATUS_VALUES,
+    "content_type": sources.CONTENT_TYPE_VALUES,
+    "syndication": sources.SYNDICATION_VALUES,
+}
+
+
 def _validate_feed(data: Any) -> tuple[dict[str, Any] | None, str | None]:
     if not isinstance(data, dict):
         return None, "each feed must be an object with non-empty 'name' and 'url'"
-    unknown = set(data) - {"name", "url", "category"}
+    # Phase 2 source types (X/YouTube) fail loudly rather than as a generic
+    # unknown-field error, so clients know ingestion is not enabled.
+    for key in _PHASE2_FEED_KEYS:
+        value = data.get(key)
+        if (
+            isinstance(value, str)
+            and value.strip().lower() in sources.PHASE2_SOURCE_TYPES
+        ):
+            return None, _PHASE2_ERROR
+    allowed = {"name", "url", "category", *sources.METADATA_FIELDS}
+    unknown = set(data) - allowed
     if unknown:
         return None, f"unknown feed field(s): {', '.join(sorted(unknown))}"
     name = data.get("name")
@@ -97,7 +122,22 @@ def _validate_feed(data: Any) -> tuple[dict[str, Any] | None, str | None]:
     category = data.get("category", "")
     if not isinstance(category, str):
         return None, "feed 'category' must be a string"
-    return {"name": name.strip(), "url": url.strip(), "category": category.strip()}, None
+    feed = {"name": name.strip(), "url": url.strip(), "category": category.strip()}
+    metadata: dict[str, str] = {}
+    for field in sources.METADATA_FIELDS:
+        value = data.get(field, "")
+        if not isinstance(value, str):
+            return None, f"feed {field!r} must be a string"
+        value = value.strip()
+        allowed_values = _METADATA_ALLOWED.get(field)
+        if allowed_values is not None and value not in allowed_values:
+            choices = [v for v in allowed_values if v]
+            return None, f"feed {field!r} must be one of {choices}"
+        metadata[field] = value
+    if not sources.is_phase1_metadata(metadata):
+        return None, _PHASE2_ERROR
+    feed.update(metadata)
+    return feed, None
 
 
 def _validate_interest(
@@ -106,7 +146,10 @@ def _validate_interest(
     """Validate an interest payload into a full interest dict.
 
     Creation validates over the defaults; updates merge over the stored
-    interest. Returns (interest, error_message).
+    interest. Returns (interest, error_message). Morning-briefing options
+    (``enable_market_update``, market comprehensiveness/instruments, the
+    one-time intelligence-analysis toggles, and ``editorial_scope``) are
+    validated here and reused by recipient sparse overrides.
     """
     if not isinstance(data, dict):
         return None, "request body must be a JSON object"
@@ -161,12 +204,46 @@ def _validate_interest(
             interest[key] = value
     for key in (
         "enable_summary", "enable_script", "enable_script_de", "enable_brief",
-        "email_themes", "enabled",
+        "email_themes", "enabled", "enable_market_update",
+        "enable_intelligence_analysis", "intelligence_rapid_check",
     ):
         if key in data:
             if not isinstance(data[key], bool):
                 return None, f"{key!r} must be a boolean"
             interest[key] = data[key]
+    if "market_comprehensiveness" in data:
+        value = data["market_comprehensiveness"]
+        if not isinstance(value, str) or value not in _MARKET_COMPREHENSIVENESS:
+            return None, (
+                "'market_comprehensiveness' must be one of "
+                f"{_MARKET_COMPREHENSIVENESS}"
+            )
+        interest["market_comprehensiveness"] = value
+    if "market_instruments" in data:
+        value = data["market_instruments"]
+        if not isinstance(value, list):
+            return None, "'market_instruments' must be a list of unique non-empty strings"
+        if len(value) > 50:
+            return None, "'market_instruments' must contain at most 50 items"
+        instruments: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                return None, "'market_instruments' items must be strings"
+            item = item.strip()
+            if not item:
+                return None, "'market_instruments' items must be non-empty strings"
+            if item in instruments:
+                return None, "'market_instruments' must not contain duplicates"
+            instruments.append(item)
+        interest["market_instruments"] = instruments
+    if "editorial_scope" in data:
+        value = data["editorial_scope"]
+        if not isinstance(value, str):
+            return None, "'editorial_scope' must be a string"
+        value = value.strip()
+        if len(value) > 500:
+            return None, "'editorial_scope' must be at most 500 characters"
+        interest["editorial_scope"] = value
     if "feeds" in data:
         if not isinstance(data["feeds"], list):
             return None, "'feeds' must be a list"
@@ -565,6 +642,75 @@ def create_app(store: Store | None = None, scheduler: Any = None) -> Flask:
             removed = feeds.pop(index)
             config.save_settings(settings)
         logger.info("API: feed %r removed from interest %r", removed.get("name"), name)
+        return jsonify({"feeds": feeds})
+
+    # ---- source catalog -------------------------------------------------------
+
+    @app.get("/api/source-catalog")
+    def source_catalog():
+        scope = request.args.get("scope")
+        if scope and scope not in sources.SCOPE_KEYS:
+            return _err(
+                f"unknown scope {scope!r}; expected one of {', '.join(sources.SCOPE_KEYS)}",
+                400,
+            )
+        return jsonify({"sources": sources.catalog_dicts(scope or None)})
+
+    @app.post("/api/interests/<path:name>/sources")
+    def enable_source(name: str):
+        body = _json_body()
+        if body is None:
+            return _err("request body must be a JSON object", 400)
+        unknown = set(body) - {"source_id"}
+        if unknown:
+            return _err(f"unknown field(s): {', '.join(sorted(unknown))}", 400)
+        source_id = body.get("source_id")
+        if not isinstance(source_id, str) or not source_id.strip():
+            return _err("'source_id' must be a non-empty string", 400)
+        entry = sources.catalog_entry(source_id.strip())
+        if entry is None:
+            return _err(f"Unknown catalog source {source_id!r}", 404)
+        if not entry.feed_url:
+            return _err(
+                "catalog source has no feed URL; add it as a feed with an explicit URL",
+                400,
+            )
+        feed = sources.feed_from_catalog(entry)
+        with config.mutation_lock:
+            settings = config.load_settings()
+            interest, error = _get_or_404(settings, name)
+            if error:
+                return error
+            feeds = interest.setdefault("feeds", [])
+            if any(existing.get("url") == feed["url"] for existing in feeds):
+                return _err("source is already enabled", 409)
+            feeds.append(feed)
+            config.save_settings(settings)
+        logger.info("API: catalog source %r enabled for interest %r", entry.id, name)
+        return jsonify({"feeds": feeds}), 201
+
+    @app.delete("/api/interests/<path:name>/sources/<source_id>")
+    def disable_source(name: str, source_id: str):
+        with config.mutation_lock:
+            settings = config.load_settings()
+            interest, error = _get_or_404(settings, name)
+            if error:
+                return error
+            feeds = interest.get("feeds", [])
+            index = next(
+                (i for i, feed in enumerate(feeds) if feed.get("source_id") == source_id),
+                None,
+            )
+            if index is None:
+                return _err(
+                    f"No enabled source {source_id!r} on interest {name!r}", 404,
+                )
+            removed = feeds.pop(index)
+            config.save_settings(settings)
+        logger.info(
+            "API: catalog source %r disabled for interest %r",
+            removed.get("source_id"), name,
+        )
         return jsonify({"feeds": feeds})
 
     from newspipeline.web.recipient_api import register_recipient_api

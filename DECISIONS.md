@@ -978,3 +978,164 @@ D5's single-user/global-deduplication assumptions. Configuration stays in TOML
   TechCrunch, The Decoder, The Verge, Wired), 10 summaries, 2 briefs, 12
   markdown files under `output/recipients/daniel/…/2026-12-16/`, 2 daily-brief
   emails; cross-source themes replaced the per-feed grouping.
+
+## 2026-12-23 — D26: Source catalog, editorial scopes, Phase 1 standing interests (R2)
+
+- The Phase 1 source catalog is code-resident editorial data in
+  `sources.py` (`CATALOG`, 345 entries covering the brief's §10.1–§10.12
+  groups; scopes `ruhr`, `germany`, `geopolitics`, `markets`). Metadata
+  travels with feeds and articles: feed dicts carry factual fields
+  (`source_id`, `country`, `region`, `language`, `ownership`, `affiliation`,
+  `status`, `content_type`, `syndication`), and `pipeline._scrape` snapshots
+  them into `articles.source_meta` JSON. Labels describe the source and item
+  (country/region, language, ownership/affiliation, official/state/
+  public-service/commercial/independent/opposition/exile/specialist status,
+  content type, original/syndicated) and are **not** ideological credibility
+  scores or quality tiers. No credibility/quality/bias fields exist.
+- Editorial scope guidance (`scopes.py`) is injected into the ordinary
+  analyze/summary/script/script_de/brief prompts and encodes the brief's §5
+  priorities and §7.3 collection/evaluation separation (attribute claims,
+  distinguish reporting/official statements/commentary, no repetition-as-
+  corroboration, no artificial consensus, preserve disagreements and missing
+  material). Known scope keys are `ruhr`, `germany`, `geopolitics`, `markets`;
+  a custom `editorial_scope` string is forwarded verbatim; empty adds nothing.
+  Balanced round-robin article sampling across feeds (D25) is retained.
+- Phase 1 contains only the four standing interests (Ruhr area, Germany,
+  Geopolitics, Markets). `newspipeline seed-phase1` is opt-in and adds missing
+  standing interests without overwriting existing entries or touching `.env`.
+  No Africa or Latin America scopes/source packs are added, and X/YouTube
+  source ingestion is explicitly excluded as Phase 2
+  (`sources.PHASE2_SOURCE_TYPES` and `is_phase1_metadata` reject it; feed API
+  returns a specific Phase 2 error).
+
+## 2026-12-23 — D27: Market update deliverable (R2)
+
+- The Markets interest can produce a separate interest-level market update
+  (`enable_market_update`, default false; `market_comprehensiveness` concise/
+  standard/detailed, default standard; `market_instruments`, empty = built-in
+  default set). Observations are deterministic sourced provider data from ECB
+  euro reference rates, FRED series, and Stooq daily closes (`market.py`),
+  with values, previous values, changes and percentage/pp changes computed
+  with `decimal.Decimal` — never by a language model. Every observation
+  carries observation date, comparison period, market status, delay/stale
+  flags and label (stale threshold 4 days).
+- Model prose is validated (`market_compose.py`) before publication: every
+  numeric/date token must be traceable to the selected observations or
+  current-run article text; personalized trading instructions are rejected;
+  cited observation/article ids must exist. Invalid or missing model output
+  is replaced by a deterministic data-led fallback document that discloses
+  why commentary was withheld. Provider/collection failures never raise out of
+  the stage; they are disclosed as unavailable instruments/notes.
+- One idempotent row per run is stored in the dedicated `market_updates` table
+  (`insert_market_update` UNIQUE(run_id)). Delivery is separate from the daily
+  brief and per-theme outputs: when enabled, `emailer` sends its own Markets
+  interest email and `fileout` writes `market-update.md` in the run archive.
+  It is never merged into the brief or any per-theme email, and toggling it
+  does not change brief content.
+
+## 2026-12-23 — D28: One-time per-theme intelligence analysis (R2)
+
+- `enable_intelligence_analysis` is an independent per-interest toggle
+  (default false); `intelligence_rapid_check` (default false) selects the
+  abbreviated same-day variant labelled exactly
+  `Rapid assessment, unverified`. When enabled, each newly created run-local
+  theme receives exactly one structured assessment stored as an
+  `intelligence_analysis` deliverable; the impl is idempotent (pipeline skips
+  an existing record; `Store.insert_deliverable` is lock-protected and unique
+  per `(theme_id, deliverable_type)`), so re-rendering/re-delivery never
+  regenerates it. Themes remain run-local; no recurring assessment exists.
+- Generation uses a structured JSON prompt and strict validator
+  (`prompts_intelligence.py`, `intelligence.py`) implementing the established
+  procedure: 12 required sections in order (Bottom line; The question; Key
+  judgments; Evidence base; Competing hypotheses; Assumptions; Alternatives
+  and scenarios; Indicators; What would change this judgment; Gaps and
+  collection requirements; Confidence and caveats; Sources), probability kept
+  separate from confidence with explicit justified "No estimate" refusals,
+  3–5 key judgments, evidence table with supports/rules-out, ACH with ≥3
+  mutually exclusive hypotheses incl. null/no-change and deception-or-reason,
+  diagnosticity and non-diagnostic item, assumptions S/C/U + falsifier,
+  premortem dispositions, drivers/four named scenarios/separated nightmare,
+  5–9 dated thresholded indicators, dated observables, stateful gaps, and
+  base-rate/benchmark honesty. Evidence is restricted to the current run's
+  theme articles only; model-supplied sources are ignored and sources resolve
+  solely from cited supplied evidence. Quotations/numbers/URLs/evidence IDs
+  are traceability-checked. Social posts are not Phase 1 evidence.
+- One repair attempt is made with validation errors; persistent invalid
+  output or LLM/exception failure stores an explicit failure disclosure
+  document (all 12 sections, no fabricated content). A theme with no current-
+  run evidence stores an explicit no-estimate disclosure without an LLM call.
+  Per-theme delivery boundaries are preserved: analysis appears in the theme
+  email when per-theme emails are enabled and in the theme archive report when
+  file delivery is enabled; `email_themes=false` sends no analysis email while
+  the archive keeps it; the daily brief never becomes a container for full
+  assessments and there is no standalone/recipient-wide analysis email.
+
+## 2026-12-23 — D29: New-interest defaults, validation, client controls (R1)
+
+- New interest keys/defaults (`recipients.INTEREST_DEFAULTS`, also mirrored in
+  `config/settings.example.toml`): `editorial_scope = ""`,
+  `enable_market_update = false`, `market_comprehensiveness = "standard"`,
+  `market_instruments = []`, `enable_intelligence_analysis = false`,
+  `intelligence_rapid_check = false`. They inherit through the existing
+  sparse shared-default/parent/recipient overrides; omitted fields stay
+  inherited and can be reset through the recipient `inherit` API.
+- Validation (`web/app.py::_validate_interest`, reused by recipient routes):
+  the three toggles must be booleans; comprehensiveness must be
+  `concise|standard|detailed`; `market_instruments` must be a list of unique
+  stripped non-empty strings (max 50, duplicates rejected);
+  `editorial_scope` must be a stripped string of at most 500 characters.
+  Secrets model unchanged — no new `.env` keys or secret endpoints.
+- The paused definition now includes the new deliverables: an interest is
+  paused when `enabled=false` or none of summary/script/script_de/brief/
+  market_update/intelligence_analysis is enabled (`scheduler.is_paused`).
+  Existing configuration files remain valid and unchanged; missing keys fall
+  back to the defaults, and existing interests are not silently rewritten.
+- Desktop client: the Interests tab gains a **Morning briefing** box with the
+  market-update toggle, comprehensiveness combo, comma-separated instrument
+  ids, intelligence-analysis toggle, rapid-check toggle and editorial scope
+  field; changed-only sparse saves round-trip the six keys, paused notices
+  consider the new toggles, and editor enable/disable covers them.
+
+## 2026-12-23 — Guard invariants G11, G12, G13 added (guarded)
+
+- **G11 — market integrity and separation:** market figures are traceable to
+  sourced observations/current-run articles with deterministic Decimal
+  changes, invented figures and personalized trading instructions are
+  rejected, provider/LLM failure yields a disclosed data-led fallback, and
+  the update is delivered as a separate output without changing the brief or
+  per-theme emails. Guarded via `tests/test_market_update.py`
+  (`test_numeric_validation_rejects_invented_figures_and_trading_instructions`,
+  `test_provider_outage_and_llm_failure_still_produce_disclosed_data_led_update`,
+  `test_pipeline_market_update_stores_one_row_and_discloses_unavailable_stale`,
+  `test_market_update_disabled_produces_nothing`) and
+  `tests/test_morning_briefing_e2e.py`
+  (`test_markets_interest_delivers_separate_market_update_and_theme_intelligence_analysis`,
+  `test_market_update_is_not_merged_and_brief_content_stable`,
+  `test_suppressed_theme_emails_still_archive_analysis_and_send_only_market_and_brief`).
+- **G12 — intelligence analysis one-time, run-local compliance:** exactly one
+  validated analysis per theme record, never regenerated on re-render/
+  re-delivery, strict 12-section/ACH/probability-confidence/refusal/
+  traceability validation from current-run evidence only, repair-then-failure
+  disclosure, rapid label, and per-theme delivery boundaries. Guarded via
+  `tests/test_intelligence_analysis.py::test_one_analysis_per_theme_record_and_no_regeneration`
+  plus validation tests (`test_prompt_contains_established_procedure_and_rapid_variant`,
+  `test_valid_payload_composes_all_twelve_sections_in_order`,
+  `test_probability_rules_and_confidence_separation`,
+  `test_ach_requires_three_hypotheses_null_deception_diagnosticity_and_non_diagnostic_item`,
+  `test_traceability_rejects_fabricated_quotes_numbers_and_sources`,
+  `test_rapid_assessment_label_and_prompt`,
+  `test_invalid_then_valid_repair_and_persistent_failure_disclosure`) and
+  `tests/test_morning_briefing_e2e.py::test_analysis_is_not_regenerated_on_redelivery_or_render`.
+- **G13 — Phase 1 source neutrality and phase gate:** catalog metadata is
+  factual (not credibility tiers), no X/YouTube source type is accepted in
+  Phase 1 and feed APIs reject it with an explicit Phase 2 error, and the
+  four standing interests remain independent without Africa/LATAM scopes.
+  Guarded via `tests/test_sources.py`
+  (`test_catalog_metadata_is_factual_not_credibility`,
+  `test_phase2_x_youtube_are_rejected_by_catalog_schema`),
+  `tests/test_source_metadata.py::test_feed_metadata_validation_and_phase2_gate`,
+  `tests/test_api_morning_options.py`
+  (`test_new_option_validation_errors`,
+  `test_recipient_source_catalog_enable_disable`),
+  `tests/test_phase1_standing_interests.py::test_standing_interests_are_four_independent_scopes`,
+  and `tests/test_morning_briefing_e2e.py::test_two_interests_stay_isolated_for_new_outputs`.

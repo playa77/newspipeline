@@ -1,13 +1,13 @@
 """Recipient configuration API; raw overrides stay separate from runtime views."""
 
-# version: 0.6.0
+# version: 0.7.0
 
 from copy import deepcopy
 import re
 import sqlite3
 
 from flask import Blueprint, jsonify
-from newspipeline import config
+from newspipeline import config, sources
 from newspipeline.recipients import effective_interests, merge, resolve_recipients
 from newspipeline.scheduler import is_paused
 
@@ -323,6 +323,66 @@ def register_recipient_api(app, validate_interest, err, json_body):
             feeds = interest["feeds"]
             feeds.pop(index)
             save_override(raw_recipient(settings, rid), name, {"feeds": feeds})
+            config.save_settings(settings)
+        return jsonify({"feeds": feeds})
+
+    @api.post("/api/recipients/<rid>/interests/<name>/sources")
+    def enable_source(rid, name):
+        body = json_body()
+        if body is None:
+            return err("request body must be a JSON object", 400)
+        unknown = set(body) - {"source_id"}
+        if unknown:
+            return err(f"unknown field(s): {', '.join(sorted(unknown))}", 400)
+        source_id = body.get("source_id")
+        if not isinstance(source_id, str) or not source_id.strip():
+            return err("'source_id' must be a non-empty string", 400)
+        entry = sources.catalog_entry(source_id.strip())
+        if entry is None:
+            return err(f"Unknown catalog source {source_id!r}", 404)
+        if not entry.feed_url:
+            return err(
+                "catalog source has no feed URL; add it as a feed with an explicit URL",
+                400,
+            )
+        feed = sources.feed_from_catalog(entry)
+        with config.mutation_lock:
+            settings = config.load_settings()
+            raw = raw_recipient(settings, rid)
+            if raw is None:
+                return err("Recipient not found", 404)
+            interest = find(settings, rid, name)
+            if interest is None:
+                return err("Interest not found", 404)
+            feeds = interest.get("feeds", [])
+            if any(existing.get("url") == feed["url"] for existing in feeds):
+                return err("source is already enabled", 409)
+            feeds = [*feeds, feed]
+            save_override(raw, name, {"feeds": feeds})
+            config.save_settings(settings)
+        return jsonify({"feeds": feeds}), 201
+
+    @api.delete("/api/recipients/<rid>/interests/<name>/sources/<source_id>")
+    def disable_source(rid, name, source_id):
+        with config.mutation_lock:
+            settings = config.load_settings()
+            raw = raw_recipient(settings, rid)
+            if raw is None:
+                return err("Recipient not found", 404)
+            interest = find(settings, rid, name)
+            if interest is None:
+                return err("Interest not found", 404)
+            feeds = interest.get("feeds", [])
+            index = next(
+                (i for i, feed in enumerate(feeds) if feed.get("source_id") == source_id),
+                None,
+            )
+            if index is None:
+                return err(
+                    f"No enabled source {source_id!r} on interest {name!r}", 404,
+                )
+            feeds.pop(index)
+            save_override(raw, name, {"feeds": feeds})
             config.save_settings(settings)
         return jsonify({"feeds": feeds})
 

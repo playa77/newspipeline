@@ -9,10 +9,11 @@ Output layout:
 
     <output_dir>/<interest-slug>/<run-date>/
         brief.md
-        theme-01-<slug>.md   (summary / scripts, one file per theme)
+        theme-01-<slug>.md   (summary / scripts / analysis, one file per theme)
+        market-update.md     (when the run produced a market update)
 """
 
-# version: 0.2.0
+# version: 0.3.0
 
 from __future__ import annotations
 
@@ -50,13 +51,15 @@ def write_run_output(
     deliverables_by_theme: dict[int, list[dict[str, Any]]],
     store: Any,
     run_id: int,
+    market_update: str | None = None,
 ) -> list[Path]:
-    """Write one run's brief and theme reports as markdown.
+    """Write one run's brief, theme reports and market update as markdown.
 
     ``brief`` is the stored brief document (JSON, or None); the theme files
     are assembled exactly as the theme emails are, so the archive and the
-    inbox can never disagree about what a run produced. Returns the written
-    paths.
+    inbox can never disagree about what a run produced. ``market_update`` is
+    the stored market-update document (JSON, or None) and is written as a
+    separate report in the same archive. Returns the written paths.
     """
     base = Path(output_dir) / slugify(interest_name) / run_date
     base.mkdir(parents=True, exist_ok=True)
@@ -73,7 +76,10 @@ def write_run_output(
 
     for position, theme in enumerate(themes, 1):
         documents = _documents_by_type(deliverables_by_theme.get(theme["id"], []))
-        if not any(documents.get(kind) for kind in ("summary", "script", "script_de")):
+        if not any(
+            documents.get(kind)
+            for kind in ("summary", "script", "script_de", "intelligence_analysis")
+        ):
             continue
         ids = theme.get("source_article_ids") or []
         if isinstance(ids, str):
@@ -86,10 +92,21 @@ def write_run_output(
             summary=documents.get("summary"),
             script=documents.get("script"),
             script_de=documents.get("script_de"),
+            analysis=documents.get("intelligence_analysis"),
             sources=compose.resolve_sources(store, run_id, ids),
         )
         path = base / f"theme-{position:02d}-{slugify(theme['title'])}.md"
         path.write_text(document.to_markdown(), encoding="utf-8")
+        written.append(path)
+
+    if market_update:
+        path = base / "market-update.md"
+        path.write_text(
+            compose.load_document(
+                market_update, interest_name=interest_name
+            ).to_markdown(),
+            encoding="utf-8",
+        )
         written.append(path)
 
     logger.info(

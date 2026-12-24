@@ -10,7 +10,7 @@ The SMTP password comes from .env (NEWS_SMTP_PASSWORD), never from
 settings.toml, and is never logged (invariant G1).
 """
 
-# version: 0.5.0
+# version: 0.6.0
 
 from __future__ import annotations
 
@@ -122,15 +122,17 @@ def send_pipeline_results(
     smtp_config: dict[str, Any],
     recipient: str,
 ) -> int:
-    """Send the daily brief and per-theme report emails for a run.
+    """Send the daily brief, per-theme reports and market update emails.
 
     One brief email when ``enable_brief``, then one email per theme
-    containing the enabled deliverables (summary / script / script_de) —
-    unless the interest sets ``email_themes`` false, in which case the brief
-    is its only mail. That toggle suppresses the per-theme *emails* only:
-    the themes and their deliverables are still generated, stored and
-    archived, and the brief never depends on them. Returns the number of
-    emails sent.
+    containing the enabled deliverables (summary / script / script_de and,
+    when enabled, intelligence_analysis) — unless the interest sets
+    ``email_themes`` false, in which case no per-theme or analysis email is
+    sent. That toggle suppresses the per-theme *emails* only: the themes and
+    their deliverables are still generated, stored and archived, and the
+    brief never depends on them. An enabled market update with a stored row
+    is sent as a separate interest-level email, independent of the brief and
+    per-theme emails. Returns the number of emails sent.
     """
     emails_sent = 0
 
@@ -175,7 +177,12 @@ def send_pipeline_results(
             script_de = (
                 documents.get("script_de") if interest.get("enable_script_de") else None
             )
-            if not (summary or script or script_de):
+            analysis = (
+                documents.get("intelligence_analysis")
+                if interest.get("enable_intelligence_analysis")
+                else None
+            )
+            if not (summary or script or script_de or analysis):
                 continue
 
             ids = theme.get("source_article_ids") or []
@@ -190,6 +197,7 @@ def send_pipeline_results(
                 summary=summary,
                 script=script,
                 script_de=script_de,
+                analysis=analysis,
                 sources=compose.resolve_sources(store, run_id, ids),
             )
             send_email(
@@ -198,6 +206,22 @@ def send_pipeline_results(
                     document,
                     subject=f"{name} Theme: {theme_name} — {run_date}",
                     preheader=theme.get("description", ""),
+                ),
+            )
+            emails_sent += 1
+
+    if interest.get("enable_market_update"):
+        market_row = store.get_market_update_for_run(run_id)
+        if market_row:
+            document = compose.load_document(
+                market_row.get("content", ""), interest_name=name
+            )
+            send_email(
+                **smtp_kwargs,
+                document=_framed(
+                    document,
+                    subject=f"{name} Market Update — {run_date}",
+                    preheader=document.deck,
                 ),
             )
             emails_sent += 1

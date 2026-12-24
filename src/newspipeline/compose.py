@@ -22,7 +22,7 @@ theme it reports on, so no link can be attributed to the wrong topic, and
 the theme report carries the theme's own articles.
 """
 
-# version: 0.1.0
+# version: 0.3.0
 
 from __future__ import annotations
 
@@ -131,6 +131,23 @@ def _paragraph_blocks(texts: list[str]) -> tuple[Paragraph, ...]:
 # ---- sources -----------------------------------------------------------------
 
 
+def _article_source_type(article: dict[str, Any]) -> str:
+    """The article's factual source type: content_type, else status."""
+    raw = article.get("source_meta")
+    if isinstance(raw, str):
+        try:
+            meta = json.loads(raw) if raw.strip() else None
+        except (TypeError, ValueError):
+            meta = None
+    elif isinstance(raw, dict):
+        meta = raw
+    else:
+        meta = None
+    if not isinstance(meta, dict):
+        return ""
+    return _text(meta.get("content_type")) or _text(meta.get("status"))
+
+
 def resolve_sources(store: Any, run_id: int, article_ids: list[int]) -> tuple[Source, ...]:
     """Resolve 1-based article indices to sources, skipping unresolvable ones."""
     sources: list[Source] = []
@@ -146,6 +163,7 @@ def resolve_sources(store: Any, run_id: int, article_ids: list[int]) -> tuple[So
                 url=url,
                 publisher=_text(article.get("feed_name")),
                 date=_text(article.get("published_at"))[:10],
+                source_type=_article_source_type(article),
             )
         )
     return tuple(sources)
@@ -307,13 +325,15 @@ def theme_document(
     summary: Document | None = None,
     script: Document | None = None,
     script_de: Document | None = None,
+    analysis: Document | None = None,
     sources: tuple[Source, ...] = (),
 ) -> Document:
     """Assemble one theme's report from its stored deliverables.
 
     One deliverable renders as itself; several get a section heading each so
-    the reader can tell a summary from a script. The theme's sources sit at
-    the end of the report — a single-topic report has one source list.
+    the reader can tell a summary from a script or an intelligence analysis.
+    The theme's sources sit at the end of the report — a single-topic report
+    has one source list.
     """
     parts: list[tuple[str, Document]] = []
     if summary is not None:
@@ -322,6 +342,8 @@ def theme_document(
         parts.append(("Script (English)", script))
     if script_de is not None:
         parts.append(("Script (German)", script_de))
+    if analysis is not None:
+        parts.append(("Intelligence Analysis", analysis))
 
     sections: list[Section] = []
     if len(parts) == 1:
